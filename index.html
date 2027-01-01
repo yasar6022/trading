@@ -84,10 +84,23 @@ dialog p{color:var(--mute);line-height:1.5}
 .foot button.primary{background:var(--accent);color:#fff}
 @media (max-width:700px){#set{margin:auto auto 0;width:100vw;max-width:100vw;max-height:70vh}#objects{right:6px}}
 @media (max-width:700px){#top{flex-wrap:nowrap;overflow-x:auto}#top>*{flex:none}#results{position:fixed;top:46px;left:8px}}
+#layMenu{position:fixed;left:8px;top:44px;width:min(320px,94vw);max-height:60vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;z-index:30;box-shadow:0 8px 24px #0006}
+#layMenu .res{align-items:center}
+#layBtn{border:1px solid var(--line);max-width:200px;overflow:hidden;text-overflow:ellipsis}
+#candles{width:min(380px,96vw);margin-right:70px}
+#candles::backdrop{background:transparent}
+#candles h3{margin-top:0}
+#candles .field input[type=color]{flex:none}
+#candles select{background:var(--hover);border:1px solid var(--line);border-radius:4px;padding:5px}
+@media (min-width:701px){#top{gap:2px}#top button{padding:6px 6px}#search{width:170px}.sep{margin:0 2px}}
+.pane.hot .chart,.pane.hot .chart *{cursor:pointer!important}
+button{transition:background .12s}button:active{transform:scale(.96)}
 </style>
 </head>
 <body>
 <div id="top">
+  <button id="layBtn" title="Saved layouts"></button>
+  <div id="layMenu" hidden></div>
   <div id="searchWrap">
     <input id="search" placeholder="Search strike, e.g. 24000 CE" autocomplete="off" spellcheck="false">
     <div id="results" hidden></div>
@@ -97,16 +110,17 @@ dialog p{color:var(--mute);line-height:1.5}
   <span class="sep"></span>
   <button data-layout="1" title="1 chart">▣ 1</button><button data-layout="2" title="2 charts">◫ 2</button><button data-layout="3" title="3 charts">3</button><button data-layout="4" title="4 charts">⊞ 4</button>
   <span class="sep"></span>
-  <button id="upload">⬆ Upload JSON</button>
+  <button id="upload" title="Upload CSV or JSON files">⬆ Upload</button>
   <button id="fImport" title="Import everything from a folder on this device">📁⬇ Import</button>
   <button id="fExport" title="Export all data and settings to a folder on this device">📁⬆ Export</button>
   <button id="dImport" title="Import from Google Drive">Drive ⬇ Import</button>
   <button id="dExport" title="Export to Google Drive">Drive ⬆ Export</button>
   <button id="backup">☁ Backup</button>
+  <button id="candleBtn" title="Candle colours">🎨 Candles</button>
   <button id="vol" title="Show or hide volume">Vol</button>
   <button id="latest" title="Go to latest candle">⇥ Latest</button>
   <button id="theme" title="Light / dark">◐</button>
-  <input type="file" id="files" accept=".json,application/json" multiple hidden>
+  <input type="file" id="files" accept=".json,.csv,application/json,text/csv" multiple hidden>
 </div>
 <div id="main">
   <div id="tools"></div>
@@ -135,23 +149,30 @@ dialog p{color:var(--mute);line-height:1.5}
     <button id="setCancel">Cancel</button><button id="setOk" class="primary">OK</button>
   </div>
 </dialog>
+<dialog id="candles" class="small">
+  <h3>Candle settings</h3>
+  <div id="candleBody"></div>
+  <div class="foot"><button id="candleReset">Original colours</button><span style="flex:1"></span><button id="candleOk" class="primary">OK</button></div>
+</dialog>
 <div id="toast" hidden></div>
 <dialog id="dlg">
   <h3 style="margin-top:0">Backup</h3>
   <p>Charts are saved in this browser automatically. Keep a second copy too.</p>
-  <div class="row"><button id="expFile">Download backup file</button><button id="impFile">Restore from file</button><button id="sample">Load synthetic sample data</button></div>
+  <div class="row"><button id="expFile">Download backup file</button><button id="impFile">Restore from file</button></div>
   <h4>Folder on this device</h4>
   <p>Folder: <b id="dirName"></b></p>
   <div class="row"><button id="pickDir">Choose local folder</button></div>
   <h4>Google Drive</h4>
+  <div class="row"><button id="cfgUp">Upload config file</button><button id="cfgDown">Download config file</button><button id="connect">Connect and restore</button></div>
   <p>One-time setup: see README. Works only from an https site or http://localhost.</p>
   <input type="text" id="clientId" placeholder="OAuth Client ID: xxxx.apps.googleusercontent.com" spellcheck="false">
   <input type="text" id="apiKey" placeholder="API key (needed to choose folders and files)" spellcheck="false" style="margin-top:8px">
   <p>Folder: <b id="folderName"></b></p>
-  <div class="row"><button id="pickFolder">Choose folder</button><button id="newFolder">Use "Options Chart" folder</button><button id="pickFiles">Pick JSON files from Drive</button></div>
+  <div class="row"><button id="pickFolder">Choose folder</button><button id="newFolder">Use "Options Chart" folder</button><button id="pickFiles">Pick JSON / CSV files from Drive</button></div>
   <label><input type="checkbox" id="gAuto"> Auto export after changes (while signed in)</label><br>
-  <label><input type="checkbox" id="readAll"> Import also loads every JSON file in the folder (lets this page read your Drive)</label>
+  <label><input type="checkbox" id="readAll"> Import also loads every JSON and CSV file in the folder (lets this page read your Drive)</label>
   <p id="gStatus"></p>
+  <p style="font-size:11px">Charts: TradingView Lightweight Charts™, Copyright (c) TradingView, Inc. <a href="https://www.tradingview.com/" target="_blank" rel="noopener" style="color:var(--accent)">https://www.tradingview.com/</a> (Apache License 2.0)</p>
   <div class="row" style="justify-content:flex-end"><button id="dlgClose">Close</button></div>
 </dialog>
 
@@ -165,10 +186,16 @@ if (!window.LightweightCharts) { document.body.innerHTML = '<p style="padding:20
 const LC = window.LightweightCharts;
 
 /* ---------- state and storage ---------- */
-let db = { app: 'optchart', version: 1, symbols: {}, drawings: {} };
-let ui = { layout: 1, sets: {}, active: 0, theme: 'dark', vol: true, magnet: false, stay: false, hideAll: false, defaults: {}, templates: {}, clientId: '', apiKey: '', folder: null, readAll: false, auto: false };
+let db = { app: 'optchart', version: 3, symbols: {}, layouts: [], drawings: {} };
+const dirty = new Set(), gone = new Set();
+let ui = { layoutId: 'main', active: 0, theme: 'dark', vol: true, magnet: false, stay: false, hideAll: false, defaults: {}, templates: {}, clientId: '', apiKey: '', folder: null, readAll: false, auto: false };
 const blank = () => [0, 1, 2, 3].map(() => ({ s: '', tf: '5m' }));
-const cfg = i => (ui.sets[ui.layout] || (ui.sets[ui.layout] = blank()))[i];
+const lay = () => db.layouts.find(l => l.id === ui.layoutId) || db.layouts[0];
+const cfg = i => { const l = lay(); return (l.sets[l.count] || (l.sets[l.count] = blank()))[i]; };
+const CANDLES = { body: true, border: true, wick: true, upBody: '#089981', downBody: '#f23645', upBorder: '#089981', downBorder: '#f23645', upWick: '#089981', downWick: '#f23645', bg: '', grid: true };
+const style = () => ({ ...CANDLES, ...ui.candles });
+const upColor = () => style().body ? style().upBody : style().upBorder;
+const downColor = () => style().body ? style().downBody : style().downBorder;
 let panes = [], tool = 'cursor', selected = null, draft = null, idb = null, saveTimer = 0;
 
 const openIDB = () => new Promise((ok, no) => {
@@ -184,11 +211,17 @@ function saveLocal() {
 function save() { saveLocal(); scheduleAuto(); }
 function flush() {
   if (!idb) return;
+  const changed = [...dirty], removed = [...gone];
+  const fail = () => { changed.forEach(x => dirty.add(x)); removed.forEach(x => gone.add(x)); toast('Could not save in this browser. Export a backup.'); };
   try {
-    const t = idb.transaction('kv', 'readwrite');
-    t.objectStore('kv').put(db, 'db'); t.objectStore('kv').put(ui, 'ui');
-    t.onerror = t.onabort = () => toast('Could not save in this browser. Download a backup file.');
-  } catch (e) { toast('Could not save in this browser. Download a backup file.'); }
+    const t = idb.transaction('kv', 'readwrite'), store = t.objectStore('kv');
+    changed.forEach(sym => db.symbols[sym] && store.put(db.symbols[sym], 's:' + sym));
+    removed.forEach(sym => store.delete('s:' + sym));
+    store.put({ names: Object.keys(db.symbols), layouts: db.layouts, deleted: db.deleted || {} }, 'meta');
+    store.put(ui, 'ui'); store.delete('db');
+    dirty.clear(); gone.clear();
+    t.onerror = t.onabort = fail;
+  } catch (e) { fail(); }
 }
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
@@ -200,7 +233,10 @@ function parseTime(v) {
   if (typeof v === 'string' && /^\d{9,}(\.\d+)?$/.test(v.trim())) v = Number(v);
   if (typeof v === 'number') return v > 1e11 ? Math.floor(v / 1000) : v > 1e8 ? Math.floor(v) : null;
   if (typeof v !== 'string') return null;
-  const s = v.trim();
+  const s = v.trim()
+    .replace(/^(\d{4})(\d{2})(\d{2})(?!\d)/, '$1-$2-$3')
+    .replace(/^(\d{1,2})[-\/ ]([A-Za-z]{3})[A-Za-z]*[-\/ ,]+(\d{4}|\d{2})(?!\d|:)/, (a, d, m, y) => MON[m.toUpperCase()] ? `${d}-${MON[m.toUpperCase()]}-${y}` : a)
+    .replace(/^(\d{1,2})([-\/])(\d{1,2})\2(\d{2})(?!\d)/, (a, d, sep, m, y) => `${d}${sep}${m}${sep}20${y}`);
   let y, mo, d, rest, m;
   if ((m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(.*)$/))) [, y, mo, d, rest] = m;
   else if ((m = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})(.*)$/))) [, d, mo, y, rest] = m;
@@ -237,6 +273,7 @@ function rowFrom(x) {
   if (Array.isArray(x)) return { time: x[0], o: x[1], h: x[2], l: x[3], c: x[4], v: x[5] };
   const k = lower(x);
   let time = pick(k, 'time', 'timestamp', 'datetime', 't', 'date');
+  if (time === undefined) time = pick(k, 'tradedate', 'candletime', 'datetimeist');
   if (k.date !== undefined && typeof k.time === 'string' && /^\d{1,2}:\d{2}/.test(k.time)) time = `${k.date} ${k.time}`;
   return { time, o: pick(k, 'open', 'o'), h: pick(k, 'high', 'h'), l: pick(k, 'low', 'l'), c: pick(k, 'close', 'c'), v: pick(k, 'volume', 'vol', 'v') };
 }
@@ -316,45 +353,206 @@ function mergeRows(oldRows = [], newRows = []) {
   }
   return { rows: [...m.values()].sort((a, b) => a[0] - b[0]), added, changed };
 }
-function importJSON(json, fileName) {
-  const groups = new Map(), lines = [], syms = [];
-  walk(json, { sym: '', tf: '', file: fileName.replace(/\.json$/i, '') }, groups);
+/* ---------- file names, CSV, import ---------- */
+const MON = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+const DD = '(?:0[1-9]|[12]\\d|3[01])';
+const EXPIRY = new RegExp(`^(?:\\d{2}[1-9OND]${DD}|\\d{2}(?:${Object.keys(MON).join('|')})|\\d{1,2}(?:${Object.keys(MON).join('|')})(?:\\d{4}|\\d{2})?|20\\d{2}-?\\d{2}-?\\d{2})$`);
+const COMPACT = new RegExp(`^([A-Z&]+?)(\\d{2}(?:[1-9OND]${DD}|${Object.keys(MON).join('|')}))(\\d+)(CE|PE)$`);
+/* NIFTY_26N17_24400_CE_5M.csv -> { sym: 'NIFTY 26N17 24400 CE', exp: '26N17', tf: '5m' } */
+function parseName(file) {
+  let s = String(file).replace(/\.(json|csv|txt)$/i, '').replace(/\s*\(\d+\)$/, '').trim().toUpperCase(), tf = '';
+  const m = s.match(/[ _\-.]+(5M|5MIN|5MINUTE|1D|1DAY|DAY|DAILY)$/);
+  if (m) { tf = m[1][0] === '5' ? '5m' : '1D'; s = s.slice(0, m.index); }
+  const c = s.match(COMPACT);
+  if (c) return { sym: `${c[1]} ${c[2]} ${c[3]} ${c[4]}`, exp: c[2], tf, option: true };
+  const tokens = s.replace(/(20\d{2})-(\d{2})-(\d{2})/, '$1$2$3').replace(/(\d)(CE|PE)(?![A-Z])/g, '$1 $2').split(/[_\s\-]+/).filter(Boolean);
+  const k = tokens.findIndex(t => t === 'CE' || t === 'PE');
+  if (k > 0 && /^\d+(\.\d+)?$/.test(tokens[k - 1])) {
+    const rest = tokens.filter((t, i) => i !== k && i !== k - 1);
+    const exp = rest.find(t => EXPIRY.test(t)) || '';
+    return { sym: cleanSym([...rest.filter(t => t !== exp), exp, tokens[k - 1], tokens[k]].join(' ')), exp, tf, option: true };
+  }
+  return { sym: cleanSym(s), exp: '', tf, option: false };
+}
+function expKey(x) { // sortable yyyymmdd; no expiry sorts last
+  let m;
+  if (!x) return Infinity;
+  if ((m = x.match(/^(\d{2})([1-9OND])(\d{2})$/))) return (2000 + +m[1]) * 10000 + ({ O: 10, N: 11, D: 12 }[m[2]] || +m[2]) * 100 + +m[3];
+  if ((m = x.match(/^(\d{2})([A-Z]{3})$/))) return (2000 + +m[1]) * 10000 + MON[m[2]] * 100 + 31;
+  if ((m = x.match(/^(\d{1,2})([A-Z]{3})(\d{2,4})?$/))) return (m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : 9999) * 10000 + MON[m[2]] * 100 + +m[1];
+  return +x.replace(/-/g, '') || Infinity;
+}
+function csvRows(text) {
+  const first = text.slice(0, text.indexOf('\n') + 1 || text.length);
+  const sep = [',', ';', '\t', '|'].map(d => [d, first.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const quoted = text.includes('"');
+  const split = l => {
+    if (!quoted) return l.split(sep);
+    const out = []; let cur = '', q = false;
+    for (let i = 0; i < l.length; i++) {
+      const c = l[i];
+      if (c === '"') { if (q && l[i + 1] === '"') { cur += '"'; i++; } else q = !q; }
+      else if (c === sep && !q) { out.push(cur); cur = ''; }
+      else cur += c;
+    }
+    out.push(cur); return out;
+  };
+  const rows = text.split(/\r\n|\n|\r/).filter(l => l.trim()).map(l => split(l).map(v => v.trim()));
+  if (!rows.length) return [];
+  const head = rows[0].map(h => h.toLowerCase().replace(/[^a-z]/g, '').replace(/price$/, ''));
+  if (head.some(h => h === 'open' || h === 'o')) return rows.slice(1).map(r => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+  return rows.map(r => { // no header: [symbol,] date [,time], open, high, low, close [, volume]
+    let i = parseTime(r[0]) === null ? 1 : 0, time = r[i++];
+    if (/^\d{1,2}:\d{2}/.test(r[i] || '')) time += ' ' + r[i++];
+    return { time, open: r[i], high: r[i + 1], low: r[i + 2], close: r[i + 3], volume: r[i + 4] || 0 };
+  });
+}
+function importData(json, fileName) {
+  const groups = new Map(), lines = [], syms = [], file = parseName(fileName);
+  walk(json, { sym: '', tf: '', file: file.sym }, groups);
+  const inner = new Set([...groups.keys()].map(k => k.split('\u0000')[0]));
   for (const [key, raw] of groups) {
-    const [sym, hint] = key.split('\u0000');
-    const n = normalize(raw, hint);
-    if (n.error) { lines.push(`${sym}: ${n.error}`); continue; }
-    if (!n.rows.length) { lines.push(`${sym}: no valid candles (${n.bad} rejected)`); continue; }
+    const [name, hint] = key.split('\u0000');
+    const own = parseName(name), useFile = inner.size === 1 && (file.option || own.sym === file.sym);
+    const sym = useFile ? file.sym : own.sym;
+    const n = normalize(raw, file.tf || hint);
+    if (n.error) { lines.push(`${fileName}: ${n.error}`); continue; }
+    if (!n.rows.length) { lines.push(`${fileName}: no valid candles (${n.bad} rows rejected). Check the date, open, high, low, close columns.`); continue; }
     const s = db.symbols[sym] || (db.symbols[sym] = {});
     const m = mergeRows(s[n.tf], n.rows);
-    s[n.tf] = m.rows;
-    syms.push(sym); if (db.deleted) delete db.deleted[sym];
+    s[n.tf] = m.rows; s.added = Date.now(); touch(sym);
+    if (db.deleted) delete db.deleted[sym];
+    syms.push({ sym, tf: n.tf });
     lines.push(`${sym} ${n.tf}: ${m.added} new, ${m.changed} updated` + (n.bad ? `, ${n.bad} rejected` : '') + (n.dups ? `, ${n.dups} duplicate` : ''));
   }
   if (!groups.size) lines.push(`${fileName}: no candles found`);
   return { lines, syms };
 }
-/* Merge a backup into this browser. Candles and drawings already here are kept.
-   restore: the user asked for it, so deleted strikes come back and saved settings are applied. */
+/* options-chart-config.json (or Google's downloaded client file): fills in the Drive setup */
+const isConfig = j => j && (j.app === 'optchart-config' || !!j.web?.client_id);
+function applyConfig(c) {
+  const id = c.clientId || c.web?.client_id; // a client secret is never read
+  if (id) ui.clientId = id.trim();
+  if (c.apiKey) ui.apiKey = c.apiKey.trim();
+  if (c.folder?.id) ui.folder = { id: c.folder.id, name: c.folder.name || 'Drive folder' };
+  else if (c.folderName && ui.folder?.name !== c.folderName) { ui.folder = null; ui.wantFolder = c.folderName; }
+  ui.auto = c.autoBackup ?? true;
+  if (c.readAll !== undefined) ui.readAll = !!c.readAll;
+  token = ''; save();
+}
+function downloadConfig() {
+  const c = { app: 'optchart-config', clientId: ui.clientId, apiKey: ui.apiKey, folderName: ui.folder?.name || 'Options Chart', ...(ui.folder ? { folder: ui.folder } : {}), autoBackup: ui.auto, readAll: ui.readAll };
+  saveFile(JSON.stringify(c, null, 2), 'options-chart-config.json');
+}
+async function ensureFolder() { // a folder written by name: find it, or make it
+  if (ui.folder || !ui.wantFolder) return;
+  const name = ui.wantFolder;
+  const found = await driveList(`name='${name.replace(/['\\]/g, '\\$&')}' and mimeType='${FOLDER}' and trashed=false`);
+  const f = found[0] || await (await api('https://www.googleapis.com/drive/v3/files', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, mimeType: FOLDER }) })).json();
+  ui.folder = { id: f.id, name }; delete ui.wantFolder; save(); showFolder();
+}
+async function connectAndRestore() {
+  try { await signIn(); await ensureFolder(); await driveImport(); }
+  catch (e) {
+    $('#backup').click(); gStatus(e.message + ' Press "Connect and restore".');
+    toast('Config loaded. Drive is not connected yet.');
+  }
+}
+/* one entry point for uploads, local folder and Drive */
+function importText(text, name) {
+  const t = text.replace(/^\uFEFF/, ''), looksJSON = /^\s*[\[{]/.test(t);
+  if (!looksJSON) return importData(csvRows(t), name);
+  const json = JSON.parse(t);
+  if (isConfig(json)) { applyConfig(json); return { lines: [`${name}: Drive settings updated`], syms: [], config: true }; }
+  if (json && json.app === 'optchart') { mergeBackup(json, { restore: true }); return { lines: [`${name}: backup restored`], syms: [], restored: true }; }
+  return importData(json, name);
+}
+
+/* ---------- backup merge and series ---------- */
+function mergeBox(to, from) { for (const tf of ['5m', '1D']) if (from[tf]) to[tf] = mergeRows(from[tf], to[tf]).rows; }
+/* Candles and drawings already here are kept. restore: the user asked, so deleted items come back. */
 function mergeBackup(b, { restore } = {}) {
   if (!b || b.app !== 'optchart' || typeof b.symbols !== 'object') throw new Error('Not a backup file from this app');
-  for (const [sym, tfs] of Object.entries(b.symbols)) {
-    if (db.deleted?.[sym]) { if (!restore) continue; delete db.deleted[sym]; }
+  const dead = db.deleted || (db.deleted = {});
+  for (const [sym, from] of Object.entries(b.symbols)) {
+    if (from.sample) continue;
+    if (dead[sym]) { if (!restore) continue; delete dead[sym]; }
     const s = db.symbols[sym] || (db.symbols[sym] = {});
-    for (const tf of ['5m', '1D']) if (tfs[tf]) s[tf] = mergeRows(tfs[tf], s[tf]).rows;
-    if (tfs.sample) s.sample = true;
+    mergeBox(s, from);
+    for (const [exp, box] of Object.entries(from.x || {})) mergeBox((s.x || (s.x = {}))[exp] || (s.x[exp] = {}), box);
+    s.added = Math.max(s.added || 0, from.added || 0); touch(sym);
   }
-  for (const [sym, list] of Object.entries(b.drawings || {})) {
-    if (!db.drawings[sym]) db.drawings[sym] = list;
-    else if (restore) db.drawings[sym].push(...list.filter(d => d.id && !db.drawings[sym].some(x => x.id === d.id)));
+  const incoming = b.layouts || [{ id: 'main', name: 'Layout 1', count: b.settings?.layout || 1, sets: b.settings?.sets || {}, drawings: b.drawings || {} }];
+  for (const l of incoming) {
+    if (dead['layout:' + l.id]) { if (!restore) continue; delete dead['layout:' + l.id]; }
+    const mine = db.layouts.find(x => x.id === l.id);
+    if (!mine) { db.layouts.push(copy(l)); continue; }
+    for (const [sym, list] of Object.entries(l.drawings || {})) {
+      if (!mine.drawings[sym]) mine.drawings[sym] = copy(list);
+      else if (restore) mine.drawings[sym].push(...list.filter(d => d.id && !mine.drawings[sym].some(x => x.id === d.id)));
+    }
+    if (restore) Object.assign(mine, { name: l.name, count: l.count, sets: copy(l.sets) });
   }
-  if (restore && b.settings) for (const [k, v] of Object.entries(b.settings)) if (v !== undefined && v !== null) ui[k] = v;
-  upgrade(); lastDrawings = JSON.stringify(db.drawings);
+  if (restore && b.settings) for (const [k, v] of Object.entries(b.settings)) if (k !== 'layout' && k !== 'sets' && v !== undefined && v !== null) ui[k] = v;
+  migrateNames(); relink();
 }
+/* The previous version merged expiries into one strike. Split them back: one chart per expiry. */
+function moveDrawings(l, from, to, list) {
+  const have = l.drawings[to] || (l.drawings[to] = []);
+  have.push(...list.filter(d => !have.some(x => x.id && x.id === d.id)));
+}
+function migrateNames() {
+  const dead = db.deleted || (db.deleted = {});
+  const put = (name, box) => {
+    const to = db.symbols[name] || (db.symbols[name] = {});
+    mergeBox(to, box); to.added = to.added || Date.now(); delete dead[name]; touch(name);
+  };
+  for (const old of Object.keys(db.symbols)) {
+    const from = db.symbols[old];
+    if (from.sample) { drop(old); db.layouts.forEach(l => delete l.drawings[old]); continue; } // made-up data from earlier versions
+    if (!from.x) {
+      const n = parseName(old);
+      if (!n.option || n.sym === old) continue;
+      put(n.sym, from);
+      for (const l of db.layouts) {
+        if (l.drawings[old]) { moveDrawings(l, old, n.sym, l.drawings[old]); delete l.drawings[old]; }
+        for (const set of Object.values(l.sets)) set.forEach(c => { if (c.s === old) c.s = n.sym; });
+      }
+      drop(old); continue;
+    }
+    const exps = Object.keys(from.x).sort((a, b) => expKey(a) - expKey(b));
+    const nameOf = e => parseName(`${old} ${e}`).sym;
+    exps.forEach(e => put(nameOf(e), from.x[e]));
+    const hasDay = (box, day) => (box['5m'] || []).concat(box['1D'] || []).some(r => dayStart(r[0]) === day);
+    const hasBase = !!(from['5m'] || from['1D']);
+    for (const l of db.layouts) {
+      const keep = [];
+      for (const d of l.drawings[old] || []) {
+        const day = dayStart(d.pts[0].t), e = exps.find(x => hasDay(from.x[x], day)); // the expiry that was on screen there
+        if (!e && hasBase) keep.push(d); else moveDrawings(l, old, nameOf(e || exps[exps.length - 1]), [d]);
+      }
+      if (keep.length) l.drawings[old] = keep; else delete l.drawings[old];
+      for (const set of Object.values(l.sets)) set.forEach(c => { if (c.s === old) c.s = nameOf(exps[exps.length - 1]); });
+    }
+    delete from.x;
+    if (hasBase) touch(old); else drop(old);
+  }
+}
+const cache = new Map();
+/* Row: [time, open, high, low, close, volume] */
 function barsFor(sym, tf) {
   const s = db.symbols[sym];
   if (!s) return [];
-  if (tf === '5m') return s['5m'] || [];
-  return mergeRows(aggregate(s['5m'] || [], dayStart), s['1D'] || []).rows; // 1D is built from 5m; uploaded 1D wins
+  const key = sym + '|' + tf;
+  if (!cache.has(key)) cache.set(key, tf === '5m' ? s['5m'] || [] : mergeRows(aggregate(s['5m'] || [], dayStart), s['1D'] || []).rows);
+  return cache.get(key);
+}
+function touch(sym) { dirty.add(sym); gone.delete(sym); cache.delete(sym + '|5m'); cache.delete(sym + '|1D'); }
+function drop(sym) { delete db.symbols[sym]; touch(sym); dirty.delete(sym); gone.add(sym); }
+function relink() { // db.drawings always points at the drawings of the open layout
+  if (!db.layouts.length) db.layouts.push({ id: 'main', name: 'Layout 1', count: 1, sets: {}, drawings: {} });
+  if (!db.layouts.some(l => l.id === ui.layoutId)) ui.layoutId = db.layouts[0].id;
+  db.drawings = lay().drawings; upgrade(); lastDrawings = JSON.stringify(db.drawings);
 }
 
 /* ---------- drawings ---------- */
@@ -383,7 +581,7 @@ const copy = x => JSON.parse(JSON.stringify(x));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const defaultsFor = type => ({ ...copy(DEF[type]), ...copy(ui.defaults[type] || {}), text: '' });
 function upgrade() { // drawings saved by the first version have no settings yet
-  for (const list of Object.values(db.drawings)) for (const d of list) {
+  for (const list of db.layouts.flatMap(l => Object.values(l.drawings))) for (const d of list) {
     if (!d.id) d.id = uid();
     d.o = { ...copy(DEF[d.type]), ...(d.color ? { color: d.color, textColor: d.color } : {}), ...d.o };
     delete d.color;
@@ -403,7 +601,7 @@ function commit() {
 }
 function step(from, to) {
   if (!from.length) return;
-  to.push(lastDrawings); lastDrawings = from.pop(); db.drawings = JSON.parse(lastDrawings);
+  to.push(lastDrawings); lastDrawings = from.pop(); db.drawings = lay().drawings = JSON.parse(lastDrawings);
   select(null); save(); renderList();
 }
 
@@ -509,7 +707,7 @@ function paintRange(p, ctx, size, d, a, b) {
 }
 function paint(p, ctx, size) {
   if (!p.bars.length) return;
-  const list = listOf(p).concat(draft && draft.pane === p ? [draft.d] : []);
+  const list = listOf(p).concat(draft && draft.pane === p ? [draft.d] : [], p.ghost ? [p.ghost] : []);
   for (const d of list) {
     const q = geom(p, d);
     if (!q) continue;
@@ -522,7 +720,7 @@ function paint(p, ctx, size) {
       writeText(ctx, o, x1, size.width, a.y, a.y);
     } else if (d.type === 'fib') paintFib(p, ctx, size, d, a, b);
     else paintRange(p, ctx, size, d, a, b);
-    if (d === selected) for (const h of q) {
+    if (d === selected || d === p.hot) for (const h of q) {
       ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2962ff'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(d.type === 'hline' ? size.width / 2 : h.x, h.y, 5, 0, 7);
       ctx.fill(); ctx.stroke();
@@ -596,6 +794,7 @@ function showCoords(d) {
 }
 function setTool(t) {
   tool = t; draft = null;
+  panes.forEach(p => { p.ghost = p.hot = null; p.el.classList.remove('hot'); });
   document.querySelectorAll('#tools [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
   panes.forEach(p => p.el.classList.toggle('placing', t !== 'cursor'));
   $('#hint').hidden = t === 'cursor';
@@ -615,7 +814,8 @@ function removeDrawing(d) {
 const newDrawing = (type, pt) => ({ id: uid(), type, o: defaultsFor(type), pts: TWO.has(type) ? [pt, { ...pt }] : [pt] });
 /* the settings you pick last are used for the next drawing of the same tool */
 function remember(d) { const o = copy(d.o); delete o.text; ui.defaults[d.type] = o; save(); }
-function change(d, key, value) { d.o[key] = value; remember(d); redrawAll(); commit(); }
+let changeTimer = 0; // dragging a colour or slider makes one undo step, not hundreds
+function change(d, key, value) { d.o[key] = value; remember(d); redrawAll(); clearTimeout(changeTimer); changeTimer = setTimeout(commit, 300); }
 function toggleHide() {
   ui.hideAll = !ui.hideAll; $('#hideAll').classList.toggle('on', ui.hideAll);
   if (ui.hideAll) select(null);
@@ -779,8 +979,20 @@ function bindPointer(p) {
       showCoords(drag.d); redrawAll();
     } else if (draft && draft.pane === p) {
       const pt = pointAt(p, q.x, q.y);
-      if (pt) { draft.d.pts[1] = pt; redrawAll(); }
+      if (pt) { draft.d.pts[1] = pt; p.overlay.redraw?.(); }
+    } else if (tool !== 'cursor') { // preview that follows the pointer before the click
+      const pt = p.bars.length && inPlot(q) && !TWO.has(tool) && pointAt(p, q.x, q.y);
+      if (pt) { if (p.ghost) p.ghost.pts = [pt]; else p.ghost = newDrawing(tool, pt); } else p.ghost = null;
+      p.overlay.redraw?.();
+    } else if (!e.buttons) { // highlight the drawing under the pointer
+      const d = (p.bars.length && inPlot(q) && hitTest(p, q.x, q.y)?.d) || null;
+      if (d !== p.hot) { p.hot = d; p.el.classList.toggle('hot', !!d); p.overlay.redraw?.(); }
     }
+  }, true);
+  p.box.addEventListener('pointerleave', () => { if (p.ghost || p.hot) { p.ghost = p.hot = null; p.el.classList.remove('hot'); p.overlay.redraw?.(); } });
+  p.box.addEventListener('contextmenu', e => { // right click (or long press) on a drawing opens its settings
+    const q = pos(e), hit = tool === 'cursor' && p.bars.length && inPlot(q) && hitTest(p, q.x, q.y);
+    if (hit) { e.preventDefault(); openSettings(hit.d); }
   }, true);
   const up = e => {
     if (drag) { if (drag.moved) commit(); drag = null; down = null; freeze(false); return; }
@@ -799,7 +1011,9 @@ function bindPointer(p) {
   p.box.addEventListener('dblclick', e => {
     if (tool !== 'cursor' || !p.bars.length) return;
     const q = pos(e), hit = inPlot(q) && hitTest(p, q.x, q.y);
-    if (hit) openSettings(hit.d);
+    if (hit) return openSettings(hit.d);
+    const bar = inPlot(q) && p.bars[p.chart.timeScale().coordinateToLogical(q.x)], price = p.series.coordinateToPrice(q.y);
+    if (bar && price <= bar[2] && price >= bar[3]) openCandles();
   }, true);
 }
 
@@ -808,12 +1022,21 @@ const compact = v => v >= 1e7 ? (v / 1e7).toFixed(2) + 'Cr' : v >= 1e5 ? (v / 1e
 const dateFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: 'short', year: '2-digit' });
 const stamp = (t, tf) => { const d = new Date(t * 1000); return dateFmt.format(d) + (tf === '5m' ? '  ' + d.toISOString().slice(11, 16) : ''); };
 function chartColors() {
-  const dark = ui.theme === 'dark', grid = dark ? '#1f2430' : '#f0f3fa', border = dark ? '#2a2e39' : '#e0e3eb';
+  const dark = ui.theme === 'dark', st = style(), grid = st.grid ? (dark ? '#1f2430' : '#f0f3fa') : 'transparent', border = dark ? '#2a2e39' : '#e0e3eb';
   return {
-    layout: { background: { color: dark ? '#131722' : '#ffffff' }, textColor: dark ? '#d1d4dc' : '#131722', attributionLogo: true },
+    layout: { background: { color: st.bg || (dark ? '#131722' : '#ffffff') }, textColor: dark ? '#d1d4dc' : '#131722', attributionLogo: false },
     grid: { vertLines: { color: grid }, horzLines: { color: grid } },
     rightPriceScale: { borderColor: border }, timeScale: { borderColor: border }
   };
+}
+function candleOptions() {
+  const c = style(), none = 'rgba(0,0,0,0)';
+  return { upColor: c.body ? c.upBody : none, downColor: c.body ? c.downBody : none, borderVisible: c.border, borderUpColor: c.upBorder, borderDownColor: c.downBorder, wickVisible: c.wick, wickUpColor: c.upWick, wickDownColor: c.downWick };
+}
+const volumeData = p => ui.vol ? p.bars.map(r => ({ time: p.disp(r[0]), value: r[5], color: (r[4] >= r[1] ? upColor() : downColor()) + '66' })) : [];
+function restyle() {
+  panes.forEach(p => { p.chart.applyOptions(chartColors()); p.series.applyOptions(candleOptions()); p.volume.setData(volumeData(p)); showLegend(p, p.bars.length - 1); });
+  save();
 }
 function makePane(i) {
   const el = document.createElement('div');
@@ -825,9 +1048,10 @@ function makePane(i) {
   const chart = LC.createChart(box, {
     ...base, autoSize: true,
     crosshair: { mode: LC.CrosshairMode.Normal },
-    timeScale: { ...base.timeScale, secondsVisible: false, rightOffset: 8, minBarSpacing: 0.5 }
+    timeScale: { ...base.timeScale, secondsVisible: false, rightOffset: 8, minBarSpacing: 0.5 },
+    kineticScroll: { mouse: true, touch: true }
   });
-  const series = chart.addSeries(LC.CandlestickSeries, { upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, priceFormat: { type: 'price', precision: 2, minMove: 0.05 } });
+  const series = chart.addSeries(LC.CandlestickSeries, { ...candleOptions(), priceFormat: { type: 'price', precision: 2, minMove: 0.05 } });
   const volume = chart.addSeries(LC.HistogramSeries, { priceScaleId: '', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false });
   volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
   const p = { i, el, box, legend, tag, plus, empty, chart, series, volume, sym: '', tf: '', bars: [], index: new Map(), hoverPrice: null };
@@ -840,20 +1064,21 @@ function makePane(i) {
   return p;
 }
 function changeAt(p, i) {
-  const r = p.bars[i], base = i ? p.bars[i - 1][4] : r[1], d = r[4] - base;
-  return { d, pct: base ? d / base * 100 : 0, first: !i };
+  const r = p.bars[i], prev = p.bars[i - 1]?.[4], base = prev ?? r[1], d = r[4] - base;
+  return { d, pct: base ? d / base * 100 : 0, first: prev === undefined };
 }
 function showLegend(p, i) {
   p.legend.textContent = '';
   if (!p.sym) return;
   const add = (tag, text, color, cls) => { const e = document.createElement(tag); e.textContent = text; if (color) e.style.color = color; if (cls) e.className = cls; p.legend.appendChild(e); return e; };
-  add('b', `${p.sym} · ${p.tf}` + (db.symbols[p.sym]?.sample ? ' · SYNTHETIC SAMPLE' : ''));
+  add('b', `${p.sym} · ${p.tf}`);
   const r = p.bars[i];
   if (!r) return;
-  add('span', stamp(p.disp(r[0]), p.tf), '', 'k'); add('br', '');
-  const col = r[4] >= r[1] ? UP : DOWN, ch = changeAt(p, i);
+  add('span', stamp(p.disp(r[0]), p.tf), '', 'k');
+  add('br', '');
+  const col = r[4] >= r[1] ? upColor() : downColor(), ch = changeAt(p, i);
   ['O', 'H', 'L', 'C'].forEach((k, n) => { add('span', k, '', 'k'); add('span', fmt(r[n + 1]), col); });
-  add('span', `${sign(ch.d)} (${sign(ch.pct)}%)` + (ch.first ? ' from open' : ''), ch.d >= 0 ? UP : DOWN);
+  add('span', `${sign(ch.d)} (${sign(ch.pct)}%)` + (ch.first ? ' from open' : ''), ch.d >= 0 ? upColor() : downColor());
   if (r[5]) { add('span', 'Vol', '', 'k'); add('span', compact(r[5]), col); }
 }
 function onHover(p, e) {
@@ -871,7 +1096,7 @@ function onHover(p, e) {
   if (p.tag.hidden) return;
   const ch = changeAt(p, i), y = yOf(p, p.bars[i][2]);
   p.tag.textContent = `${sign(ch.d)} (${sign(ch.pct)}%)`;
-  p.tag.style.background = ch.d >= 0 ? UP : DOWN;
+  p.tag.style.background = ch.d >= 0 ? upColor() : downColor();
   p.tag.style.left = Math.min(Math.max(p.chart.timeScale().logicalToCoordinate(i), 55), p.box.clientWidth - 55) + 'px';
   p.tag.style.top = Math.max(y - 6, 62) + 'px';
 }
@@ -887,12 +1112,12 @@ function load(p, keepView) {
   p.index = new Map(p.bars.map((r, i) => [p.disp(r[0]), i]));
   p.chart.applyOptions({ timeScale: { timeVisible: p.tf === '5m' } });
   p.series.setData(p.bars.map(r => ({ time: p.disp(r[0]), open: r[1], high: r[2], low: r[3], close: r[4] })));
-  p.volume.setData(ui.vol ? p.bars.map(r => ({ time: p.disp(r[0]), value: r[5], color: (r[4] >= r[1] ? UP : DOWN) + '66' })) : []);
+  p.volume.setData(volumeData(p));
   if (range && oldLen) {
     const shift = atEnd ? p.bars.length - oldLen : p.bars.findIndex(r => r[0] === oldFirst);
     ts.setVisibleLogicalRange({ from: range.from + shift, to: range.to + shift });
   } else if (p.bars.length) latest(p);
-  p.empty.textContent = p.bars.length ? '' : p.sym ? `No ${p.tf} candles for ${p.sym}` : Object.keys(db.symbols).length ? 'Click here, then search a strike above' : 'Upload a JSON file to start.\nTo try it first: ☁ Backup → Load synthetic sample data.';
+  p.empty.textContent = p.bars.length ? '' : p.sym ? `No ${p.tf} candles for ${p.sym}` : Object.keys(db.symbols).length ? 'Click here, then search a strike above' : 'Upload CSV or JSON files to start.';
   p.empty.style.whiteSpace = 'pre-line';
   p.tag.hidden = p.plus.hidden = true;
   showLegend(p, p.bars.length - 1);
@@ -906,7 +1131,7 @@ function refresh(keepView = true) { panes.forEach(p => load(p, keepView)); markB
 function markButtons() {
   const c = cfg(ui.active);
   document.querySelectorAll('[data-tf]').forEach(b => b.classList.toggle('on', b.dataset.tf === c.tf));
-  document.querySelectorAll('[data-layout]').forEach(b => b.classList.toggle('on', +b.dataset.layout === ui.layout));
+  document.querySelectorAll('[data-layout]').forEach(b => b.classList.toggle('on', +b.dataset.layout === lay().count));
   $('#vol').classList.toggle('on', ui.vol);
 }
 function setActive(i) {
@@ -915,8 +1140,9 @@ function setActive(i) {
   markButtons();
 }
 function setLayout(n) {
-  if (!ui.sets[n]) ui.sets[n] = ui.sets[ui.layout] ? copy(ui.sets[ui.layout]) : blank(); // first visit: start from the current strikes
-  ui.layout = n;
+  const l = lay();
+  if (!l.sets[n]) l.sets[n] = l.sets[l.count] ? copy(l.sets[l.count]) : blank(); // first visit: start from the current strikes
+  l.count = n;
   draft = null; select(null);
   panes.forEach(p => p.chart.remove());
   $('#grid').textContent = ''; $('#grid').className = 'n' + n;
@@ -924,27 +1150,56 @@ function setLayout(n) {
   for (let i = 0; i < n; i++) panes.push(makePane(i));
   setActive(Math.min(ui.active, n - 1));
   setTool(tool);
-  requestAnimationFrame(() => refresh(false));
+  $('#layBtn').textContent = `🗂 ${l.name} ▾`;
+  requestAnimationFrame(() => { refresh(false); renderList(); });
   save();
+}
+function useLayout(id) {
+  select(null); ui.layoutId = id; relink(); undoList = []; redoList = [];
+  $('#layMenu').hidden = true; setLayout(lay().count);
+}
+function addLayout(name, from) {
+  const l = { id: uid(), name, count: lay().count, sets: copy(lay().sets), drawings: from ? copy(lay().drawings) : {} };
+  db.layouts.push(l); useLayout(l.id);
+}
+const askName = (title, value) => (prompt(title, value) || '').trim().slice(0, 40);
+function renderLayouts() {
+  const box = $('#layMenu'); box.textContent = '';
+  const row = (text, fn, cls) => { const r = document.createElement('div'); r.className = 'res ' + (cls || ''); const n = document.createElement('span'); n.textContent = text; r.appendChild(n); r.onclick = fn; box.appendChild(r); return r; };
+  db.layouts.forEach(l => {
+    const r = row(`${l.name} · ${l.count} chart${l.count > 1 ? 's' : ''}`, () => useLayout(l.id), l.id === ui.layoutId ? 'sel' : '');
+    const acts = document.createElement('span'); acts.className = 'acts';
+    const btn = (text, title, fn) => { const b = document.createElement('button'); b.textContent = text; b.title = title; b.onclick = e => { e.stopPropagation(); fn(); }; acts.appendChild(b); };
+    btn('✎', 'Rename', () => { const n = askName('New name', l.name); if (n) { l.name = n; $('#layBtn').textContent = `🗂 ${lay().name} ▾`; save(); renderLayouts(); } });
+    if (db.layouts.length > 1) btn('🗑', 'Delete layout', () => {
+      if (!confirm(`Delete layout "${l.name}" and its drawings?`)) return;
+      db.layouts.splice(db.layouts.indexOf(l), 1); (db.deleted || (db.deleted = {}))['layout:' + l.id] = 1;
+      useLayout(lay().id); $('#layMenu').hidden = false; renderLayouts();
+    });
+    r.appendChild(acts);
+  });
+  row('＋ New layout (no drawings)', () => { const n = askName('Layout name', 'Layout ' + (db.layouts.length + 1)); if (n) addLayout(n); });
+  row('⧉ Save as… (copy with drawings)', () => { const n = askName('Save this layout as', lay().name + ' copy'); if (n) addLayout(n, true); });
 }
 
 /* ---------- search ---------- */
 let found = [], cursor = 0;
 function renderResults() {
   const words = $('#search').value.toUpperCase().split(/\s+/).filter(Boolean);
-  found = Object.keys(db.symbols).filter(s => words.every(w => s.includes(w))).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  found = Object.keys(db.symbols).filter(s => words.every(w => s.includes(w)))
+    .sort((a, b) => (words.length ? 0 : (db.symbols[b].added || 0) - (db.symbols[a].added || 0)) || a.localeCompare(b, 'en', { numeric: true }));
   cursor = Math.min(cursor, Math.max(0, found.length - 1));
   const box = $('#results');
   box.textContent = ''; box.hidden = false;
   if (!found.length) { box.innerHTML = '<div class="res"><small>No matching strike. Upload its JSON first.</small></div>'; return; }
-  found.slice(0, 200).forEach((s, i) => {
+  found.slice(0, 100).forEach((s, i) => {
     const row = document.createElement('div'); row.className = 'res' + (i === cursor ? ' sel' : '');
     const name = document.createElement('span'); name.textContent = s;
     const info = document.createElement('small');
-    const bars = db.symbols[s]['5m'] || db.symbols[s]['1D'] || [];
+    const bars = barsFor(s, barsFor(s, '5m').length ? '5m' : '1D');
     info.textContent = bars.length ? `${bars.length} candles · ${fmt(bars[bars.length - 1][4])}` : '';
     const del = document.createElement('button'); del.textContent = '×'; del.title = 'Delete this strike from this browser';
-    del.onclick = e => { e.stopPropagation(); if (confirm(`Delete ${s} and its drawings from this browser?`)) { delete db.symbols[s]; delete db.drawings[s]; (db.deleted || (db.deleted = {}))[s] = 1; select(null); save(); refresh(); renderResults(); } };
+    del.onclick = e => { e.stopPropagation(); if (confirm(`Delete ${s} and its drawings (all layouts) from this browser?`)) { drop(s); db.layouts.forEach(l => delete l.drawings[s]); (db.deleted || (db.deleted = {}))[s] = 1; select(null); save(); refresh(); renderResults(); } };
     row.append(name, info, del);
     row.onclick = () => choose(s);
     box.appendChild(row);
@@ -960,36 +1215,35 @@ function choose(s) {
 
 /* ---------- uploads, backup and Google Drive ---------- */
 async function handleFiles(list) {
-  const lines = [], syms = []; let restored = false;
+  const lines = [], syms = []; let restored = false, config = false, n = 0;
   for (const f of list) {
+    if (list.length > 3) { toast(`Reading ${++n} of ${list.length}…`); await new Promise(r => setTimeout(r)); }
     try {
-      const json = JSON.parse((await f.text()).replace(/^\uFEFF/, ''));
-      if (json && json.app === 'optchart') { mergeBackup(json, { restore: true }); lines.push(`${f.name}: backup restored`); restored = true; continue; }
-      const r = importJSON(json, f.name);
-      lines.push(...r.lines); syms.push(...r.syms);
+      const r = importText(await f.text(), f.name);
+      lines.push(...r.lines); syms.push(...r.syms); restored = restored || r.restored; config = config || r.config;
     } catch (e) { lines.push(`${f.name}: ${e instanceof SyntaxError ? 'not valid JSON' : e.message}`); }
   }
   afterImport(syms, restored);
   toast(lines.slice(0, 12).join('\n') + (lines.length > 12 ? `\n…and ${lines.length - 12} more` : ''));
+  return config;
 }
 function afterImport(syms, restored) {
-  if (restored) applyUI();
-  const unique = [...new Set(syms)];
-  let k = 0; // fill empty charts with the newly loaded strikes
-  for (let i = 0; i < ui.layout && k < unique.length; i++) if (!db.symbols[cfg(i).s]) {
-    cfg(i).s = unique[k++];
-    if (!barsFor(cfg(i).s, cfg(i).tf).length) cfg(i).tf = '1D';
-  }
-  save(); if (!restored) refresh(); renderList();
+  const last = syms[syms.length - 1];
+  if (restored) relink();
+  if (last) { const c = cfg(Math.min(ui.active, lay().count - 1)); c.s = last.sym; c.tf = last.tf; }
+  save();
+  if (restored) applyUI(); else { select(null); refresh(); panes.forEach(p => last && p.i === ui.active && p.bars.length && latest(p)); }
+  renderList();
 }
-const settingsOf = () => Object.fromEntries(['layout', 'sets', 'theme', 'vol', 'magnet', 'stay', 'hideAll', 'defaults', 'templates', 'folder'].map(k => [k, ui[k]]));
-const payload = () => JSON.stringify({ ...db, settings: settingsOf() });
-function download() {
+const settingsOf = () => Object.fromEntries(['layoutId', 'theme', 'vol', 'magnet', 'stay', 'hideAll', 'defaults', 'templates', 'folder', 'candles'].map(k => [k, ui[k]]));
+const payload = () => { const { drawings, ...rest } = db; return JSON.stringify({ ...rest, settings: settingsOf() }); };
+function saveFile(text, name) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([payload()], { type: 'application/json' }));
-  a.download = `options-chart-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name;
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+const download = () => saveFile(payload(), `options-chart-backup-${new Date().toISOString().slice(0, 10)}.json`);
 const BACKUP = 'options-chart-backup.json', FOLDER = 'application/vnd.google-apps.folder';
 let token = '', tokenEnd = 0, tokenScope = '', autoTimer = 0, lastUploaded = '', busy = false;
 const gStatus = m => { $('#gStatus').textContent = m; };
@@ -1039,7 +1293,7 @@ async function driveExport(quiet) {
   if (busy) return;
   busy = true;
   try {
-    gStatus('Exporting…'); await signIn();
+    gStatus('Exporting…'); await signIn(); await ensureFolder();
     const { here, any } = await findBackup();
     if (any) { mergeBackup(JSON.parse(await driveRead(any)), {}); saveLocal(); refresh(); } // keep history that only Drive has
     const body0 = payload(), boundary = 'optchart' + Date.now();
@@ -1054,12 +1308,12 @@ async function driveExport(quiet) {
 }
 async function driveImport() {
   try {
-    gStatus('Importing…'); await signIn();
+    gStatus('Importing…'); await signIn(); await ensureFolder();
     const lines = [], syms = [];
     const { any } = await findBackup();
     if (any) { mergeBackup(JSON.parse(await driveRead(any)), { restore: true }); lines.push('Backup restored'); }
     if (ui.readAll && ui.folder) { // oldest first, so the newest file wins
-      const files = await driveList(`'${ui.folder.id}' in parents and trashed=false and name contains '.json'`, 'modifiedTime');
+      const files = await driveList(`'${ui.folder.id}' in parents and trashed=false and (name contains '.json' or name contains '.csv')`, 'modifiedTime');
       for (const f of files) if (f.name !== BACKUP) await takeDriveFile(f, lines, syms);
     }
     if (!lines.length) lines.push('Nothing to import yet. Export first, or turn on folder import.');
@@ -1069,7 +1323,7 @@ async function driveImport() {
 }
 async function takeDriveFile(f, lines, syms) {
   try {
-    const r = importJSON(JSON.parse((await driveRead(f.id)).replace(/^\uFEFF/, '')), f.name);
+    const r = importText(await driveRead(f.id), f.name);
     lines.push(...r.lines); syms.push(...r.syms);
   } catch (e) { lines.push(`${f.name}: ${e.message}`); }
 }
@@ -1107,7 +1361,7 @@ async function newFolder() {
 async function pickFiles() {
   try {
     await signIn(); await loadScript('https://apis.google.com/js/api.js'); await new Promise(ok => gapi.load('picker', ok));
-    const view = new google.picker.DocsView(google.picker.ViewId.DOCS).setMimeTypes('application/json');
+    const view = new google.picker.DocsView(google.picker.ViewId.DOCS).setMimeTypes('application/json,text/csv,text/comma-separated-values,application/vnd.ms-excel');
     if (ui.folder) view.setParent(ui.folder.id);
     const docs = await picker(view, true), lines = [], syms = [];
     for (const f of docs) await takeDriveFile({ id: f.id, name: f.name }, lines, syms);
@@ -1149,8 +1403,8 @@ async function folderImport() {
   try {
     if (!(await readyDir())) return;
     const files = [];
-    for await (const h of dir.values()) if (h.kind === 'file' && /\.json$/i.test(h.name)) files.push(await h.getFile());
-    if (!files.length) return toast(`No JSON files in "${dir.name}"`);
+    for await (const h of dir.values()) if (h.kind === 'file' && /\.(json|csv)$/i.test(h.name)) files.push(await h.getFile());
+    if (!files.length) return toast(`No JSON or CSV files in "${dir.name}"`);
     // backup first, then data files oldest to newest, so the newest candle wins
     files.sort((a, b) => (b.name === BACKUP) - (a.name === BACKUP) || a.lastModified - b.lastModified);
     await handleFiles(files);
@@ -1169,34 +1423,37 @@ function scheduleAuto() {
   }, 15000);
 }
 
-/* Synthetic candles for trying the app. NOT market data. */
-function loadSample() {
-  let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  for (const [sym, start, dir] of [['SAMPLE 24000 CE', 180, 1], ['SAMPLE 24000 PE', 165, -1], ['SAMPLE 24050 CE', 150, 1], ['SAMPLE 24100 PE', 210, -1]]) {
-    const rows = []; let price = start, day = Date.UTC(2026, 10, 2) / 1000, days = 0;
-    while (days < 15) {
-      if (![0, 6].includes(new Date(day * 1000).getUTCDay())) {
-        for (let k = 0; k < 75; k++) {
-          const o = price, c = Math.max(5, o + (rnd() - 0.5) * 9 + dir * 0.03);
-          const tick = v => Math.round(v * 20) / 20;
-          rows.push([day + 33300 - IST + k * 300, tick(o), tick(Math.max(o, c) + rnd() * 3), tick(Math.min(o, c) - rnd() * 3), tick(c), Math.floor(2000 + rnd() * 30000)]);
-          price = tick(c);
-        }
-        days++;
-      }
-      day += DAY;
+/* ---------- candle settings ---------- */
+const PRESETS = { Classic: {}, Hollow: { upBody: '#131722', upBorder: '#089981', upWick: '#089981' }, 'Blue / Orange': { upBody: '#2962ff', upBorder: '#2962ff', upWick: '#2962ff', downBody: '#ff9800', downBorder: '#ff9800', downWick: '#ff9800' }, 'White / Black': { upBody: '#ffffff', downBody: '#000000', upBorder: '#787b86', downBorder: '#787b86', upWick: '#787b86', downWick: '#787b86' } };
+function openCandles() {
+  const body = $('#candleBody'); body.textContent = '';
+  const set = (k, v) => { ui.candles = { ...ui.candles, [k]: v }; restyle(); };
+  const sel = field('Ready-made style', 'select', '', [['', 'Choose…'], ...Object.keys(PRESETS).map(n => [n, n])], v => {
+    if (!v) return;
+    ui.candles = { ...PRESETS[v], bg: style().bg, grid: style().grid };
+    if (v === 'Hollow' && ui.theme === 'light') ui.candles.upBody = '#ffffff';
+    restyle(); openCandles();
+  });
+  body.appendChild(sel);
+  [['body', 'Body (fill)', 'upBody', 'downBody'], ['border', 'Outline', 'upBorder', 'downBorder'], ['wick', 'Wick', 'upWick', 'downWick']].forEach(([key, name, up, down]) => {
+    const row = document.createElement('div'); row.className = 'field';
+    const on = field(name, 'check', style()[key], null, v => set(key, v)); on.style.flex = '1';
+    row.appendChild(on);
+    for (const [k, label] of [[up, name + ' up colour'], [down, name + ' down colour']]) {
+      const c = document.createElement('input'); c.type = 'color'; c.value = style()[k]; c.setAttribute('aria-label', label); c.title = label; c.oninput = () => set(k, c.value); row.appendChild(c);
     }
-    db.symbols[sym] = { '5m': rows, sample: true };
-  }
-  Object.keys(db.symbols).filter(s => db.symbols[s].sample).forEach((s, i) => { if (i < 4 && !db.symbols[cfg(i).s]) cfg(i).s = s; });
-  save(); refresh(false); toast('Synthetic sample loaded. These are made-up prices.');
+    body.appendChild(row);
+  });
+  body.appendChild(field('Grid lines', 'check', style().grid, null, v => set('grid', v)));
+  body.appendChild(field('Chart background', 'color', style().bg || (ui.theme === 'dark' ? '#131722' : '#ffffff'), null, v => set('bg', v)));
+  if (!$('#candles').open) $('#candles').showModal();
 }
 
 /* ---------- wiring ---------- */
 function applyUI() {
   document.body.classList.toggle('light', ui.theme === 'light');
   $('#hideAll').classList.toggle('on', ui.hideAll); $('#magnet').classList.toggle('on', ui.magnet); $('#stay').classList.toggle('on', ui.stay);
-  setLayout(ui.layout);
+  setLayout(lay().count);
 }
 function wire() {
   const tools = $('#tools');
@@ -1216,9 +1473,9 @@ function wire() {
   document.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => { cfg(ui.active).tf = b.dataset.tf; draft = null; select(null); load(panes[ui.active]); markButtons(); save(); });
   document.querySelectorAll('[data-layout]').forEach(b => b.onclick = () => setLayout(+b.dataset.layout));
   $('#upload').onclick = $('#impFile').onclick = () => $('#files').click();
-  $('#files').onchange = async e => { await handleFiles([...e.target.files]); e.target.value = ''; $('#dlg').close(); };
+  $('#files').onchange = async e => { const cf = await handleFiles([...e.target.files]); e.target.value = ''; $('#dlg').close(); if (cf) await connectAndRestore(); };
   addEventListener('dragover', e => e.preventDefault());
-  addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) handleFiles([...e.dataTransfer.files]); });
+  addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) handleFiles([...e.dataTransfer.files]).then(cf => cf && connectAndRestore()); });
   $('#vol').onclick = () => { ui.vol = !ui.vol; refresh(); save(); };
   $('#latest').onclick = () => panes[ui.active].bars.length && latest(panes[ui.active]);
   $('#theme').onclick = () => { ui.theme = ui.theme === 'dark' ? 'light' : 'dark'; document.body.classList.toggle('light', ui.theme === 'light'); panes.forEach(p => p.chart.applyOptions(chartColors())); save(); };
@@ -1231,7 +1488,8 @@ function wire() {
   };
   addEventListener('pointerdown', e => { if (!$('#searchWrap').contains(e.target)) $('#results').hidden = true; });
   addEventListener('keydown', e => {
-    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || $('#set').open || $('#dlg').open) return;
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || document.querySelector('dialog[open]')) return;
+    if (/^[a-z0-9]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) return $('#search').focus(); // just start typing to search
     const alt = e.altKey && { KeyH: 'hline', KeyJ: 'hray', KeyF: 'fib' }[e.code];
     if (alt) { e.preventDefault(); select(null); setTool(alt); }
     else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? step(redoList, undoList) : step(undoList, redoList); }
@@ -1254,6 +1512,11 @@ function wire() {
   };
   $('#selDel').onclick = () => selected && removeDrawing(selected);
   wireSettings();
+  $('#candleBtn').onclick = openCandles;
+  $('#candleOk').onclick = () => $('#candles').close();
+  $('#candleReset').onclick = () => { ui.candles = {}; restyle(); openCandles(); };
+  $('#layBtn').onclick = () => { $('#layMenu').hidden = !$('#layMenu').hidden; renderLayouts(); };
+  addEventListener('pointerdown', e => { if (!$('#layMenu').contains(e.target) && e.target !== $('#layBtn')) $('#layMenu').hidden = true; });
   /* backup window */
   const openBackup = () => {
     $('#clientId').value = ui.clientId; $('#apiKey').value = ui.apiKey; $('#gAuto').checked = ui.auto; $('#readAll').checked = ui.readAll; showFolder(); showDir();
@@ -1266,8 +1529,10 @@ function wire() {
   $('#dlgClose').onclick = () => $('#dlg').close();
   $('#expFile').onclick = download;
   $('#fImport').onclick = folderImport; $('#fExport').onclick = folderExport; $('#pickDir').onclick = chooseDir;
-  $('#sample').onclick = () => { $('#dlg').close(); loadSample(); };
   $('#clientId').onchange = $('#apiKey').onchange = readKeys;
+  $('#cfgUp').onclick = () => { loadGIS().catch(() => {}); $('#files').click(); };
+  $('#cfgDown').onclick = () => { readKeys(); downloadConfig(); };
+  $('#connect').onclick = () => { readKeys(); connectAndRestore(); };
   $('#pickFolder').onclick = chooseFolder;
   $('#newFolder').onclick = newFolder;
   $('#pickFiles').onclick = pickFiles;
@@ -1278,14 +1543,27 @@ function wire() {
 (async function start() {
   try {
     idb = await openIDB();
-    db = (await idbGet('db')) || db;
     const old = await idbGet('ui');
     ui = { ...ui, ...old };
-    if (ui.panes) { ui.sets = { [ui.layout]: ui.panes }; delete ui.panes; } // saved by the first version
+    const meta = await idbGet('meta');
+    if (meta) {
+      db.layouts = meta.layouts; db.deleted = meta.deleted;
+      const data = await Promise.all(meta.names.map(n => idbGet('s:' + n)));
+      meta.names.forEach((n, i) => { if (data[i]) db.symbols[n] = data[i]; });
+    } else {
+      const first = await idbGet('db'); // saved by an earlier version: becomes "Layout 1"
+      if (first) {
+        db.symbols = first.symbols || {}; db.deleted = first.deleted;
+        const count = ui.layout || 1, sets = ui.sets || (ui.panes ? { [count]: ui.panes } : {});
+        db.layouts = [{ id: 'main', name: 'Layout 1', count, sets, drawings: first.drawings || {} }];
+        Object.keys(db.symbols).forEach(n => dirty.add(n));
+      }
+      delete ui.layout; delete ui.sets; delete ui.panes;
+    }
     dir = (await idbGet('dir')) || null;
     navigator.storage?.persist?.();
   } catch (e) { toast('This browser cannot save data. Uploads will be lost when you close the page.'); }
-  upgrade(); lastDrawings = JSON.stringify(db.drawings);
+  relink(); migrateNames(); relink();
   wire();
   applyUI();
   setTool('cursor');
